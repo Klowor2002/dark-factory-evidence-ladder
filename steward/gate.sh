@@ -15,7 +15,10 @@ echo "== ledger round-trip =="
 TMPLEDGER="$(mktemp)"
 trap 'rm -f "$TMPLEDGER"' EXIT
 python3 steward/ledger.py append --ledger "$TMPLEDGER" --seat steward --stage gate --event smoke --summary "gate ledger round-trip" --ts "2026-01-01T00:00:00+00:00"
-python3 steward/ledger.py verify --ledger "$TMPLEDGER"
+python3 steward/ledger.py verify --ledger "$TMPLEDGER" --expect-count 1
+
+echo "== snapshot/rollback drill =="
+python3 steward/rollback_drill.py
 
 echo "== smoke probe (demo service, loopback) =="
 PORT="${SMOKE_PORT:-18099}"

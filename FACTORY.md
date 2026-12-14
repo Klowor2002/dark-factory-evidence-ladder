@@ -65,13 +65,18 @@ python3 steward/ledger.py append --ledger evidence.jsonl \
   --seat steward --stage s1 --event verdict --summary "stage passed"
 python3 steward/ledger.py verify --ledger evidence.jsonl
 # OK ledger verifies: N entries, chain intact
+python3 steward/ledger.py verify --ledger evidence.jsonl --expect-count N --expect-head <hash>
 ```
 
 Rules:
 
 - Append-only. Corrections are new compensating entries; history is
   never edited, reordered, or truncated.
-- Appending to a ledger that does not verify is refused.
+- Bare `verify` proves the present prefix is intact; any prefix is a
+  valid chain, so dropping trailing entries is only detectable against
+  an independently anchored `--expect-count` / `--expect-head`.
+- Verifying a missing ledger file fails; entries with unexpected
+  fields fail. Appending to a ledger that does not verify is refused.
 - A broken chain invalidates dependent claims until the Steward
   resolves it by escalation (see `mandates/steward.md`).
 
@@ -79,8 +84,16 @@ Rules:
 
 - A snapshot is an immutable reference (content hash of the tree at a
   point in time) recorded in a `snapshot` ledger entry.
+  `steward/snapshot.py` implements this: content-addressed snapshots
+  with per-file hashes, `verify` (tampered payload/manifest and
+  smuggled files are detected), and mirror `restore` (reverts edits,
+  recreates deletions, removes additions; refuses tampered snapshots
+  and any destination inside / containing the snapshot).
 - Rollback = Steward restores the referenced snapshot and appends a
   `rollback` entry naming the snapshot and the authorising verdict.
+  `steward/rollback_drill.py` exercises the full loop (snapshot,
+  mutate, restore, byte-identical check, ledger entries) and runs
+  in the gate.
 - Rollback never edits the snapshot or the ledger. Rolling forward
   after a rollback is new work under the Builder's repair caps, with
   new evidence.
@@ -95,8 +108,9 @@ One command runs every deterministic check (`bash steward/gate.sh`):
    task-shaped quantities).
 2. **Unit tests** — `tests/` (stdlib `unittest`): lint fixtures,
    ledger tamper detection, smoke probes.
-3. **Ledger round-trip** — append + verify on a scratch ledger.
-4. **Smoke probe** — `steward/smoke_no_network.py` against the demo
+3. **Ledger round-trip** — append + anchored verify on a scratch ledger.
+4. **Snapshot/rollback drill** — `steward/rollback_drill.py`.
+5. **Smoke probe** — `steward/smoke_no_network.py` against the demo
    service on loopback.
 
 Clean-container mode (the submission constraint: start from a clean
@@ -111,8 +125,11 @@ python3 steward/smoke_no_network.py \
 The container runs with `--network none`; health is probed over the
 in-container loopback via `docker exec` (host port publishing cannot
 reach a `--network none` container), and an outbound connect from
-inside the container must fail. If the docker daemon or image is
-unavailable the harness exits `2` (unavailable) — never a silent pass.
+inside the container must fail. A start command that exits nonzero
+or names a missing entrypoint is reported fast with its container
+logs, instead of burning the whole health timeout (`--timeout`).
+If the docker daemon or image is unavailable the harness exits `2`
+(unavailable) — never a silent pass.
 
 ## Repair caps (summary; mandates are normative)
 

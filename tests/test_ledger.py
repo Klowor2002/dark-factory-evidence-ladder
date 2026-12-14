@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -5,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "steward"))
-from ledger import GENESIS_PREV, append_entry, entry_hash, verify_path  # noqa: E402
+from ledger import GENESIS_PREV, append_entry, entry_hash, main, verify_path  # noqa: E402
 
 
 class TestLedger(unittest.TestCase):
@@ -87,6 +89,111 @@ class TestLedger(unittest.TestCase):
         Path(self.path).write_text("{not json}\n", encoding="utf-8")
         with self.assertRaises(ValueError):
             verify_path(self.path)
+
+    def _rewrite(self, lines):
+        Path(self.path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def test_reorder_detected(self):
+        self._append3()
+        lines = Path(self.path).read_text(encoding="utf-8").splitlines()
+        self._rewrite([lines[0], lines[2], lines[1]])
+        _, errors = verify_path(self.path)
+        self.assertTrue(errors)
+        self.assertTrue(any("seq" in x for x in errors))
+
+    def test_truncate_last_detected_with_anchor(self):
+        self._append3()
+        entries, _ = verify_path(self.path)
+        head = entries[-1]["hash"]
+        lines = Path(self.path).read_text(encoding="utf-8").splitlines()
+        self._rewrite(lines[:2])
+        # Documented limitation: a bare prefix is a valid chain...
+        _, bare = verify_path(self.path)
+        self.assertEqual(bare, [])
+        # ...so truncation must be anchored on count and/or head.
+        _, by_count = verify_path(self.path, expected_count=3)
+        self.assertTrue(any("possible truncation" in x for x in by_count))
+        _, by_head = verify_path(self.path, expected_head=head)
+        self.assertTrue(any("possible truncation" in x for x in by_head))
+        _, anchored_ok = verify_path(self.path, expected_count=2, expected_head=json.loads(lines[1])["hash"])
+        self.assertEqual(anchored_ok, [])
+
+    def test_truncate_middle_detected(self):
+        self._append3()
+        lines = Path(self.path).read_text(encoding="utf-8").splitlines()
+        self._rewrite([lines[0], lines[2]])
+        _, errors = verify_path(self.path)
+        self.assertTrue(errors)
+
+    def test_drop_genesis_detected(self):
+        self._append3()
+        lines = Path(self.path).read_text(encoding="utf-8").splitlines()
+        self._rewrite(lines[1:])
+        _, errors = verify_path(self.path)
+        self.assertTrue(errors)
+
+    def test_extra_field_injection_detected(self):
+        self._append3()
+        lines = Path(self.path).read_text(encoding="utf-8").splitlines()
+        e = json.loads(lines[0])
+        e["approved"] = True
+        lines[0] = json.dumps(e, sort_keys=True)
+        self._rewrite(lines)
+        _, errors = verify_path(self.path)
+        self.assertTrue(any("unexpected field" in x for x in errors))
+
+    def test_hash_field_tamper_detected(self):
+        self._append3()
+        lines = Path(self.path).read_text(encoding="utf-8").splitlines()
+        e = json.loads(lines[0])
+        e["hash"] = "f" * 64
+        lines[0] = json.dumps(e, sort_keys=True)
+        self._rewrite(lines)
+        _, errors = verify_path(self.path)
+        self.assertTrue(any("hash does not recompute" in x for x in errors))
+
+    def test_bool_seq_detected(self):
+        self._append3()
+        lines = Path(self.path).read_text(encoding="utf-8").splitlines()
+        e = json.loads(lines[0])
+        e["seq"] = True
+        body = {k: e[k] for k in ("seq", "ts", "seat", "stage", "event", "summary", "prev_hash")}
+        e["hash"] = entry_hash(body)
+        lines[0] = json.dumps(e, sort_keys=True)
+        self._rewrite(lines)
+        _, errors = verify_path(self.path)
+        self.assertTrue(any("seq" in x for x in errors))
+
+    def test_missing_ledger_verify_fails(self):
+        missing = str(Path(self.dir.name) / "nope.jsonl")
+        with self.assertRaises(FileNotFoundError):
+            verify_path(missing)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["verify", "--ledger", missing]), 1)
+
+    def test_cli_anchor_flags_truncation(self):
+        self._append3()
+        lines = Path(self.path).read_text(encoding="utf-8").splitlines()
+        self._rewrite(lines[:2])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["verify", "--ledger", self.path, "--expect-count", "3"]), 1)
+            self.assertEqual(main(["verify", "--ledger", self.path, "--expect-count", "2"]), 0)
+
+    def test_non_object_line_detected_not_crash(self):
+        Path(self.path).write_text("123\n", encoding="utf-8")
+        _, errors = verify_path(self.path)
+        self.assertTrue(any("not a JSON object" in x for x in errors))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["verify", "--ledger", self.path]), 1)
+
+    def test_append_without_trailing_newline(self):
+        self._append3()
+        text = Path(self.path).read_text(encoding="utf-8").rstrip("\n")
+        Path(self.path).write_text(text, encoding="utf-8")
+        append_entry(self.path, "builder", "s2", "increment", "fourth", ts="2026-01-01T00:03:00+00:00")
+        entries, errors = verify_path(self.path)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(entries), 4)
 
 
 if __name__ == "__main__":
