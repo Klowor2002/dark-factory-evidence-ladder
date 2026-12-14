@@ -1,0 +1,128 @@
+# FACTORY.md — stage-ladder method
+
+Normative method for the four-seat factory. Seat mandates in `mandates/`
+are the normative per-seat rules; this file is the shared method they
+operate under. Tooling in `steward/` (stdlib only) enforces the parts
+that can be made deterministic.
+
+## Seats
+
+| Seat | Owns | Never does |
+|---|---|---|
+| Planner (`mandates/planner.md`) | Decomposition, ladder, acceptance checks | Implement, verify, pass a stage |
+| Builder (`mandates/builder.md`) | One stage increment at a time | Self-verify, pass own work, weaken checks |
+| Breaker (`mandates/breaker.md`) | Adversarial replay and probes | Fix work it checks, pass/fail stages |
+| Steward (`mandates/steward.md`) | Gate verdicts, ledger, snapshots, rollback | Author gated work, waive a gate result |
+
+## Stage ladder
+
+Stages are generic; the assigned brief instantiates them at kick-off.
+No stage is passed until its acceptance check is observed by the gate
+and recorded by the Steward.
+
+| Stage | Purpose | Exit evidence |
+|---|---|---|
+| S0 Intake & freeze | Freeze the brief verbatim; hash the snapshot | Ledger intake entry with snapshot hash |
+| S1 Breadth slice | Thinnest end-to-end path through every stage | Runnable demonstration from a clean start |
+| S2 Depth hardening | Deepen each slice to its acceptance check | Builder evidence note + gate verdict per increment |
+| S3 Adversarial pass | Breaker tries to falsify every S2 claim | Findings list with reproductions; clean results named |
+| S4 Freeze & export | Final gate run, snapshot, submission artifacts | Steward verdict, final snapshot, verified ledger |
+
+## Breadth-first rule
+
+Every stage receives a thin, runnable slice before any stage is
+deepened. Concretely:
+
+1. S1 must touch all later stages' surfaces thinly before S2 deepens any
+   one of them.
+2. A stage may not be marked passed on partial surface coverage while a
+   later stage has no slice at all.
+3. Depth work on stage *n* stops if it starves the breadth slice of a
+   later stage; the Planner re-sequences and records the change in the
+   ledger.
+
+## Evidence ledger (hash-chained, append-only)
+
+One JSON object per line. Fields:
+
+| Field | Meaning |
+|---|---|
+| `seq` | 1-based monotonic position |
+| `ts` | ISO-8601 timestamp of the entry |
+| `seat` | `planner` \| `builder` \| `breaker` \| `steward` |
+| `stage` | Ladder stage the entry concerns |
+| `event` | `intake` \| `plan` \| `increment` \| `finding` \| `verdict` \| `snapshot` \| `rollback` \| `escalation` \| `gate` |
+| `summary` | One-line human-readable claim |
+| `prev_hash` | Hash of the previous entry; genesis is 64 zeros |
+| `hash` | `sha256(canonical_json(entry without hash))` |
+
+Canonical JSON: sorted keys, compact separators (`",""` / `":"`),
+UTF-8. Hashing and verification are implemented identically in
+`steward/ledger.py`.
+
+```bash
+python3 steward/ledger.py append --ledger evidence.jsonl \
+  --seat steward --stage s1 --event verdict --summary "stage passed"
+python3 steward/ledger.py verify --ledger evidence.jsonl
+# OK ledger verifies: N entries, chain intact
+```
+
+Rules:
+
+- Append-only. Corrections are new compensating entries; history is
+  never edited, reordered, or truncated.
+- Appending to a ledger that does not verify is refused.
+- A broken chain invalidates dependent claims until the Steward
+  resolves it by escalation (see `mandates/steward.md`).
+
+## Snapshot / rollback
+
+- A snapshot is an immutable reference (content hash of the tree at a
+  point in time) recorded in a `snapshot` ledger entry.
+- Rollback = Steward restores the referenced snapshot and appends a
+  `rollback` entry naming the snapshot and the authorising verdict.
+- Rollback never edits the snapshot or the ledger. Rolling forward
+  after a rollback is new work under the Builder's repair caps, with
+  new evidence.
+
+## The steward gate
+
+One command runs every deterministic check (`bash steward/gate.sh`):
+
+1. **Mandate lint** — `steward/mandate_lint.py` over `mandates/`:
+   required sections, numeric repair caps, and zero task-specific
+   terms (domains, stacks, dates, endpoints, credential material,
+   task-shaped quantities).
+2. **Unit tests** — `tests/` (stdlib `unittest`): lint fixtures,
+   ledger tamper detection, smoke probes.
+3. **Ledger round-trip** — append + verify on a scratch ledger.
+4. **Smoke probe** — `steward/smoke_no_network.py` against the demo
+   service on loopback.
+
+Clean-container mode (the submission constraint: start from a clean
+container with no outbound network):
+
+```bash
+python3 steward/smoke_no_network.py \
+  --docker-image <image> --docker-cmd "<start command>" --port <port> \
+  [--volume HOST:CONT]... [--health-path /healthz]
+```
+
+The container runs with `--network none`; health is probed over the
+in-container loopback via `docker exec` (host port publishing cannot
+reach a `--network none` container), and an outbound connect from
+inside the container must fail. If the docker daemon or image is
+unavailable the harness exits `2` (unavailable) — never a silent pass.
+
+## Repair caps (summary; mandates are normative)
+
+| Seat | Cap |
+|---|---|
+| Planner | 2 replans per stage; 1 clarification round per ambiguity |
+| Builder | 3 repair attempts per stage, then escalate |
+| Breaker | 2 re-check rounds per finding; 1 extra probe round per increment |
+| Steward | 2 identical gate re-runs per verdict; 0 self-repairs |
+
+Exhausting a cap is an escalation: work on the affected stage stops,
+the escalation is recorded in the ledger, and no dependent stage may
+be marked passed until the Steward resolves it.
