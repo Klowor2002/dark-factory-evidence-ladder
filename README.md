@@ -33,12 +33,17 @@ PASS mandates/planner.md
 PASS mandates/steward.md
 mandate-lint: 4 file(s), 0 violation(s)
 == unit tests ==
-... (30 tests) ...
-Ran 30 tests in <1s
+... (87 tests) ...
+Ran 87 tests in <5s
 OK
 == ledger round-trip ==
 APPENDED seq=1 hash=<sha256>
 OK ledger verifies: 1 entries, chain intact
+== snapshot/rollback drill ==
+snapshot <id>: OK
+restore byte-identical: OK (3 files vs 3 before)
+ledger snapshot+rollback verifies: OK (2 entries)
+DRILL PASS
 == smoke probe (demo service, loopback) ==
 PASS target http://127.0.0.1:18099/healthz: HTTP 200 ...
 GATE PASS
@@ -71,8 +76,10 @@ the same gate.
 | `steward/mandate_lint.py` | Deterministic lint: flags any task-specific term in a mandate |
 | `steward/ledger.py` | Append + verify for the hash-chained evidence ledger |
 | `steward/smoke_no_network.py` | Clean-container `--network none` smoke harness (docker + loopback probe modes) |
-| `steward/gate.sh` | One-command gate: lint + tests + ledger round-trip + smoke |
-| `tests/` | 30 stdlib unit tests (18 lint, 8 ledger, 4 smoke) |
+| `steward/snapshot.py` | Content-addressed tree snapshots: create / verify / restore (tamper-refusing) |
+| `steward/rollback_drill.py` | Snapshot → mutate → rollback drill with ledger evidence |
+| `steward/gate.sh` | One-command gate: lint + tests + ledger round-trip + drill + smoke |
+| `tests/` | 87 stdlib unit tests (32 lint, 19 ledger, 21 smoke, 15 snapshot) |
 | `examples/demo_service.py` | Stdlib demo service proving the smoke harness end-to-end |
 
 ## How evidence works here
@@ -80,7 +87,10 @@ the same gate.
 - **Ledger.** Every intake, increment, finding, verdict, snapshot,
   rollback, and escalation is an append-only entry whose hash chains to
   the previous entry. Alter any byte and `verify` fails; appending to a
-  broken chain is refused. Format: `FACTORY.md`.
+  broken chain is refused. Bare `verify` proves the present prefix is
+  intact — anchor `--expect-count` / `--expect-head` from an independent
+  checkpoint to also detect truncation of trailing entries. Format:
+  `FACTORY.md`.
 - **Gate.** The Steward's verdicts come from commands with exit codes
   and counts, published exactly as observed — including failures. A
   gate that was not run is reported as not run, never as passed.
@@ -98,7 +108,7 @@ the same gate.
 | Public repository | Done — this repo |
 | Generic agent mandates (no task-specific detail) | Done — `mandates/`, lint-enforced (`4 file(s), 0 violation(s)`) |
 | `FACTORY.md` method document | Done |
-| Deterministic steward gate | Done — `bash steward/gate.sh` (30 tests OK) |
+| Deterministic steward gate | Done — `bash steward/gate.sh` (87 tests OK) |
 | Built service starts from a clean container, no outbound network | Harness done and verified (`--network none` PASS); service itself is built post-kick-off under the same gate |
 | Room export / video / PDF | Pending — produced during/after the build window from the ledger and gate output |
 

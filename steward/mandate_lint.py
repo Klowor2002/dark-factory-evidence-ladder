@@ -32,50 +32,119 @@ def _rule(name, pattern, msg, flags=0):
     RULES.append((name, re.compile(pattern, flags), msg))
 
 for term in DOMAIN_TERMS:
-    _rule("domain-term", r"\b" + re.escape(term) + r"\b", f"task-domain term {term!r} is not generic", re.IGNORECASE)
+    _rule("domain-term", r"\b" + re.escape(term) + r"(?:s|es)?\b", f"task-domain term {term!r} is not generic", re.IGNORECASE)
 for term in STACK_TERMS:
-    _rule("stack-term", r"\b" + re.escape(term) + r"\b", f"stack term {term!r} presumes an implementation choice", re.IGNORECASE)
+    _rule("stack-term", r"\b" + re.escape(term) + r"(?:js|s|es)?\b", f"stack term {term!r} presumes an implementation choice", re.IGNORECASE)
 _rule("url", r"https?://\S+", "URL endpoints are task-specific")
 _rule("email", r"[\w.+-]+@[\w-]+\.[\w.]+", "email address is task-specific")
 _rule("ipv4", r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "IP address is task-specific")
 _rule("hex-address", r"\b0x[0-9a-fA-F]{8,}\b", "hex address material is task-specific")
 _rule("long-hex", r"\b[0-9a-fA-F]{40,}\b", "long hex material is task-specific")
 _rule("iso-date", r"\b\d{4}-\d{2}-\d{2}\b", "calendar date is task-specific")
+_rule("slash-date", r"\b\d{4}/\d{1,2}/\d{1,2}\b|\b\d{1,2}/\d{1,2}/\d{4}\b", "calendar date is task-specific")
 _rule("named-date", r"\b\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\s+\d{4}\b", "calendar date is task-specific")
+_rule("endpoint-host", r"\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|invalid|local)\b(?:[:/]\S*)?", "host endpoint is task-specific", re.IGNORECASE)
+_rule("endpoint-host", r"\blocalhost\s*:\s*\d+\b|\blocalhost\s*/\S*", "host endpoint is task-specific", re.IGNORECASE)
 _rule("credential-assign", r"\b(?:api[_-]?key|password|passwd|secret|access[_-]?token)\s*[:=]\s*\S+", "credential assignment is never generic")
 _rule("placeholder", r"<\s*(?:TASK|YOUR_|INSERT_)|YOUR_(?:TASK|NAME|KEY)|\{\{\s*task", "unfilled placeholder is not a generic mandate", re.IGNORECASE)
+NUMBER_WORDS = r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)"
 for unit in QUANTITY_UNITS:
     _rule("task-quantity", r"\b\d[\d,]*\s+" + unit + r"\b", f"task-shaped quantity ({unit}) presumes the assignment", re.IGNORECASE)
+    _rule("task-quantity", r"\b(?:[2-9][\d,]*|1[\d,]+)\s+" + unit[:-1] + r"\b", f"task-shaped quantity ({unit}) presumes the assignment", re.IGNORECASE)
+    _rule("task-quantity", r"\b" + NUMBER_WORDS + r"(?:\s+(?:hundred|thousand))?\s+" + unit + r"\b", f"task-shaped quantity ({unit}) presumes the assignment", re.IGNORECASE)
 
 
-def _section_body(text, name):
-    m = re.search(r"^#{1,6}\s+.*" + re.escape(name) + r".*$", text, re.IGNORECASE | re.MULTILINE)
-    if not m:
+def _strip_fenced(text):
+    """Blank fenced code blocks (line count preserved) so example
+    headings/seat lines inside fences cannot satisfy structural rules."""
+    out = []
+    fence = None
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if fence is None:
+            if stripped.startswith("```") or stripped.startswith("~~~"):
+                fence = stripped[:3]
+                out.append("")
+                continue
+            out.append(line)
+        else:
+            out.append("")
+            if stripped.startswith(fence):
+                fence = None
+    return "\n".join(out)
+
+
+_HEADING_RE = re.compile(r"^#{1,6}\s+(.*)$", re.MULTILINE)
+
+
+def _qualifying_headings(stripped, name):
+    """Headings naming `name` and no other required section."""
+    hits = []
+    for m in _HEADING_RE.finditer(stripped):
+        title = m.group(1).lower()
+        if name in title and sum(1 for other in REQUIRED_SECTIONS if other in title) == 1:
+            hits.append(m)
+    return hits
+
+
+def _section_body(stripped, name):
+    hits = _qualifying_headings(stripped, name)
+    if not hits:
         return None
-    rest = text[m.end():]
-    nxt = re.search(r"^#{1,6}\s+", rest, re.MULTILINE)
+    rest = stripped[hits[0].end():]
+    nxt = _HEADING_RE.search(rest)
     return rest[:nxt.start()] if nxt else rest
+
+
+_CAP_NOUN = r"(?:attempts?|replans?|re-runs?|reruns?|rounds?|repairs?|retries|probes?|clarification)"
+_CAP_LIMIT = r"(?:at\s+most|maximum|max|up\s+to|no\s+more\s+than|limit(?:ed)?\s+to)"
+
+
+def _has_numeric_cap(caps):
+    for line in caps.splitlines():
+        low = line.lower()
+        if re.search(_CAP_LIMIT + r"\b[^0-9]{0,24}\b\d+\b", low):
+            return True
+        if re.search(r"\b\d+\s+" + _CAP_NOUN + r"\b", low):
+            return True
+        if re.search(r"\bzero\s+(?:self-)?" + _CAP_NOUN, low):
+            return True
+    return False
+
+
+_NEGATIONS = {"never", "not", "no", "cannot", "can't", "don't", "doesn't", "mustn't", "shouldn't"}
+
+
+def _has_positive_occurrence(section, pattern):
+    for m in re.finditer(pattern, section, re.IGNORECASE):
+        preceding = re.findall(r"[a-z']+", section[:m.start()].lower())[-3:]
+        if not any(tok in _NEGATIONS for tok in preceding):
+            return True
+    return False
 
 
 def lint_text(text, filename_stem):
     violations = []  # (line_no, rule, message); line 0 = file-level
     lines = text.splitlines()
+    stripped = _strip_fenced(text)
     for name in REQUIRED_SECTIONS:
-        if not re.search(r"^#{1,6}\s+.*" + re.escape(name) + r".*$", text, re.IGNORECASE | re.MULTILINE):
+        if not _qualifying_headings(stripped, name):
             violations.append((0, "missing-section", f"missing required section: {name}"))
-    m = re.search(r"^seat:\s*(\S+)\s*$", text, re.MULTILINE)
+    first_heading = _HEADING_RE.search(stripped)
+    preamble = stripped[:first_heading.start()] if first_heading else stripped
+    m = re.search(r"^seat:\s*(\S+)\s*$", preamble, re.MULTILINE)
     if not m:
         violations.append((0, "missing-seat", "missing frontmatter 'seat:' line"))
     elif m.group(1).lower() != filename_stem.lower():
         violations.append((0, "seat-mismatch", f"seat {m.group(1)!r} does not match file stem {filename_stem!r}"))
-    caps = _section_body(text, "repair caps")
-    if caps is not None and not re.search(r"\b\d+\b", caps):
+    caps = _section_body(stripped, "repair caps")
+    if caps is not None and not _has_numeric_cap(caps):
         violations.append((0, "repair-cap-not-numeric", "repair caps section must state numeric caps"))
-    esc = _section_body(text, "escalation")
+    esc = _section_body(stripped, "escalation")
     if esc is not None:
-        if not re.search(r"\bstop\b", esc, re.IGNORECASE):
+        if not _has_positive_occurrence(esc, r"\bstop\b"):
             violations.append((0, "escalation-no-stop", "escalation section must state a stop condition"))
-        if not re.search(r"escalat", esc, re.IGNORECASE):
+        if not _has_positive_occurrence(esc, r"escalat"):
             violations.append((0, "escalation-no-escalate", "escalation section must name escalation"))
     for i, line in enumerate(lines, 1):
         for rule, pattern, msg in RULES:
@@ -94,6 +163,8 @@ def lint_paths(paths):
             files.append(path)
         else:
             return None, f"no such file or directory: {p}"
+    if not files:
+        return None, "no mandate files found in: " + ", ".join(str(p) for p in paths)
     results = {}
     for f in files:
         try:
