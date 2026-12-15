@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deterministic steward gate: mandate lint + unit tests + ledger round-trip
-# + local no-network smoke probe. Stdlib only; no third-party packages.
+# + snapshot/rollback drill + local no-network smoke probe. Stdlib only.
 # Docker mode is additive: --docker-image IMG --docker-cmd CMD (see smoke help).
 set -eu
 cd "$(dirname "$0")/.."
@@ -14,7 +14,7 @@ python3 -m unittest discover -s tests -v
 echo "== ledger round-trip =="
 TMPLEDGER="$(mktemp)"
 trap 'rm -f "$TMPLEDGER"' EXIT
-python3 steward/ledger.py append --ledger "$TMPLEDGER" --seat steward --stage gate --event smoke --summary "gate ledger round-trip" --ts "2026-01-01T00:00:00+00:00"
+python3 steward/ledger.py append --ledger "$TMPLEDGER" --seat steward --stage gate --event gate --summary "gate ledger round-trip" --ts "2026-01-01T00:00:00+00:00"
 python3 steward/ledger.py verify --ledger "$TMPLEDGER" --expect-count 1
 
 echo "== snapshot/rollback drill =="

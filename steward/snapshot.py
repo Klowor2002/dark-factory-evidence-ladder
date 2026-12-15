@@ -134,6 +134,8 @@ def verify_snapshot(snap_dir):
         return errors + [f"missing {PAYLOAD_NAME}/ directory"]
     listed = {}
     for e in manifest.get("files", []):
+        if e.get("path") in listed:
+            errors.append(f"duplicate manifest path: {e.get('path')}")
         listed[e.get("path")] = e
     actual = {}
     for p in _iter_files(payload):
@@ -149,7 +151,7 @@ def verify_snapshot(snap_dir):
             errors.append(f"payload size mismatch: {rel}")
     for rel in sorted(set(actual) - set(listed)):
         errors.append(f"unexpected payload file: {rel}")
-    lines = [f"{rel}\0{entry.get('sha256')}\n" for rel, entry in listed.items()]
+    lines = [f"{entry.get('path')}\0{entry.get('sha256')}\n" for entry in manifest.get("files", [])]
     recomputed = hashlib.sha256("".join(sorted(lines)).encode("utf-8")).hexdigest()
     if manifest.get("id") != recomputed:
         errors.append("manifest id does not recompute (manifest altered)")

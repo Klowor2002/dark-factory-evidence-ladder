@@ -186,6 +186,30 @@ class TestLedger(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main(["verify", "--ledger", self.path]), 1)
 
+    def test_unknown_seat_or_event_detected_even_with_recomputed_hash(self):
+        self._append3()
+        lines = Path(self.path).read_text(encoding="utf-8").splitlines()
+        e = json.loads(lines[1])
+        e["event"] = "smoke"
+        body = {k: e[k] for k in ("seq", "ts", "seat", "stage", "event", "summary", "prev_hash")}
+        e["hash"] = entry_hash(body)
+        lines[1] = json.dumps(e, sort_keys=True)
+        # Re-chain entry 3 onto the recomputed hash so only the event is wrong.
+        e3 = json.loads(lines[2])
+        e3["prev_hash"] = e["hash"]
+        body3 = {k: e3[k] for k in ("seq", "ts", "seat", "stage", "event", "summary", "prev_hash")}
+        e3["hash"] = entry_hash(body3)
+        lines[2] = json.dumps(e3, sort_keys=True)
+        Path(self.path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        _, errors = verify_path(self.path)
+        self.assertTrue(any("not in allowed events" in x for x in errors), errors)
+        with self.assertRaises(ValueError):
+            append_entry(self.path, "bogus-seat", "s2", "increment", "more",
+                         ts="2026-01-01T00:03:00+00:00")
+        with self.assertRaises(ValueError):
+            append_entry(self.path, "builder", "s2", "smoke", "more",
+                         ts="2026-01-01T00:03:00+00:00")
+
     def test_append_without_trailing_newline(self):
         self._append3()
         text = Path(self.path).read_text(encoding="utf-8").rstrip("\n")

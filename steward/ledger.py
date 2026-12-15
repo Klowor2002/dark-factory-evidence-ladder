@@ -20,6 +20,11 @@ from pathlib import Path
 
 GENESIS_PREV = "0" * 64
 FIELDS = ("seq", "ts", "seat", "stage", "event", "summary", "prev_hash")
+ALLOWED_SEATS = ("planner", "builder", "breaker", "steward")
+ALLOWED_EVENTS = (
+    "intake", "plan", "increment", "finding", "verdict",
+    "snapshot", "rollback", "escalation", "gate",
+)
 
 
 def canonical(obj):
@@ -58,6 +63,10 @@ def verify_entries(entries, expected_count=None, expected_head=None):
                 errors.append(f"entry {idx}: missing field {f!r}")
         for extra in sorted(set(e) - allowed):
             errors.append(f"entry {idx}: unexpected field {extra!r}")
+        if "seat" in e and e.get("seat") not in ALLOWED_SEATS:
+            errors.append(f"entry {idx}: seat {e.get('seat')!r} not in allowed seats")
+        if "event" in e and e.get("event") not in ALLOWED_EVENTS:
+            errors.append(f"entry {idx}: event {e.get('event')!r} not in allowed events")
         if isinstance(e.get("seq"), bool) or e.get("seq") != idx:
             errors.append(f"entry {idx}: seq {e.get('seq')!r} != expected {idx}")
         if e.get("prev_hash") != prev_hash:
@@ -77,6 +86,10 @@ def verify_entries(entries, expected_count=None, expected_head=None):
 
 
 def append_entry(path, seat, stage, event, summary, ts=None):
+    if seat not in ALLOWED_SEATS:
+        raise ValueError(f"seat {seat!r} not in allowed seats")
+    if event not in ALLOWED_EVENTS:
+        raise ValueError(f"event {event!r} not in allowed events")
     entries = read_entries(path)
     errors = verify_entries(entries)
     if errors:
