@@ -33,8 +33,8 @@ PASS mandates/planner.md
 PASS mandates/steward.md
 mandate-lint: 4 file(s), 0 violation(s)
 == unit tests ==
-... (90 tests) ...
-Ran 90 tests in <5s
+... (107 tests) ...
+Ran 107 tests in <5s
 OK
 == ledger round-trip ==
 APPENDED seq=1 hash=<sha256>
@@ -44,6 +44,9 @@ snapshot <id>: OK
 restore byte-identical: OK (3 files vs 3 before)
 ledger snapshot+rollback verifies: OK (2 entries)
 DRILL PASS
+== dispatch dry-run ==
+anchored verify count=<n> head=<sha256> errors=0 bare-errors=0
+DRYRUN PASS
 == smoke probe (demo service, loopback) ==
 PASS target http://127.0.0.1:18099/healthz: HTTP 200 ...
 GATE PASS
@@ -78,9 +81,10 @@ the same gate.
 | `steward/smoke_no_network.py` | Clean-container `--network none` smoke harness (docker + loopback probe modes) |
 | `steward/snapshot.py` | Content-addressed tree snapshots: create / verify / restore (tamper-refusing) |
 | `steward/rollback_drill.py` | Snapshot → mutate → rollback drill with ledger evidence |
-| `steward/gate.sh` | One-command gate: lint + tests + ledger round-trip + drill + smoke |
-| `tests/` | 90 stdlib unit tests (32 lint, 20 ledger, 21 smoke, 16 snapshot, 1 submission-pack scan) |
-| `submission/` | Generic submission-pack skeleton: dispatch packet, video storyboard, PDF outline, export checklist |
+| `steward/dispatch_dryrun.py` | Generic dispatch dry-run: frozen packet → scripted seat returns → cap counting → anchored seal → rollback → generated export checklist, in a temp dir |
+| `steward/gate.sh` | One-command gate: lint + tests + ledger round-trip + drill + dispatch dry-run + smoke |
+| `tests/` | 107 stdlib unit tests (32 lint, 20 ledger, 21 smoke, 16 snapshot, 1 submission-pack scan, 17 dispatch dry-run) |
+| `submission/` | Generic submission-pack skeleton: dispatch packet, video storyboard, PDF outline, export checklist, failure modes |
 | `examples/demo_service.py` | Stdlib demo service proving the smoke harness end-to-end |
 
 ## How evidence works here
@@ -109,7 +113,7 @@ the same gate.
 | Public repository | Done — this repo |
 | Generic agent mandates (no task-specific detail) | Done — `mandates/`, lint-enforced (`4 file(s), 0 violation(s)`) |
 | `FACTORY.md` method document | Done |
-| Deterministic steward gate | Done — `bash steward/gate.sh` (90 tests OK) |
+| Deterministic steward gate | Done — `bash steward/gate.sh` (107 tests OK) |
 | Built service starts from a clean container, no outbound network | Harness done and verified (`--network none` PASS); service itself is built post-kick-off under the same gate |
 | Room export / video / PDF | Skeleton done — `submission/` templates (dispatch packet, storyboard, PDF outline, export checklist); artifacts produced during/after the build window from the ledger and gate output |
 

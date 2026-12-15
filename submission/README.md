@@ -13,6 +13,7 @@ Contents:
 | `video-storyboard.md` | Shot list for a recording of at most 5 minutes |
 | `pdf-outline.md` | Page outline for the written submission |
 | `export-checklist.md` | Export steps with the exact proof to capture for each |
+| `failure-modes.md` | Detection and recovery for dispatch failure modes |
 
 Method rules that apply to the whole pack:
 
