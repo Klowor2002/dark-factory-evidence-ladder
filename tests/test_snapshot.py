@@ -91,6 +91,18 @@ class TestSnapshot(unittest.TestCase):
         mpath.write_text(json.dumps(manifest, sort_keys=True), encoding="utf-8")
         self.assertTrue(verify_snapshot(snap))
 
+    def test_duplicate_manifest_path_detected(self):
+        snap = create_snapshot(self.work, self.store)
+        mpath = snap / "manifest.json"
+        manifest = json.loads(mpath.read_text(encoding="utf-8"))
+        bad = dict(manifest["files"][0])
+        bad["sha256"] = "0" * 64
+        manifest["files"] = [bad, *manifest["files"]]
+        mpath.chmod(0o644)
+        mpath.write_text(json.dumps(manifest, sort_keys=True), encoding="utf-8")
+        errors = verify_snapshot(snap)
+        self.assertTrue(any("duplicate manifest path" in e for e in errors), errors)
+
     def test_extra_payload_file_detected(self):
         snap = create_snapshot(self.work, self.store)
         (snap / "payload" / "smuggled.txt").write_bytes(b"x\n")

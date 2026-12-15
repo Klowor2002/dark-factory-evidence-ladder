@@ -76,7 +76,8 @@ Rules:
   valid chain, so dropping trailing entries is only detectable against
   an independently anchored `--expect-count` / `--expect-head`.
 - Verifying a missing ledger file fails; entries with unexpected
-  fields fail. Appending to a ledger that does not verify is refused.
+  fields fail. Seat and event values outside the tables above fail
+  verify. Appending to a ledger that does not verify is refused.
 - A broken chain invalidates dependent claims until the Steward
   resolves it by escalation (see `mandates/steward.md`).
 
@@ -107,7 +108,8 @@ One command runs every deterministic check (`bash steward/gate.sh`):
    terms (domains, stacks, dates, endpoints, credential material,
    task-shaped quantities).
 2. **Unit tests** — `tests/` (stdlib `unittest`): lint fixtures,
-   ledger tamper detection, smoke probes.
+   ledger tamper detection, smoke probes, snapshot tests, and the
+   generic submission-pack scan.
 3. **Ledger round-trip** — append + anchored verify on a scratch ledger.
 4. **Snapshot/rollback drill** — `steward/rollback_drill.py`.
 5. **Smoke probe** — `steward/smoke_no_network.py` against the demo
@@ -143,3 +145,32 @@ If the docker daemon or image is unavailable the harness exits `2`
 Exhausting a cap is an escalation: work on the affected stage stops,
 the escalation is recorded in the ledger, and no dependent stage may
 be marked passed until the Steward resolves it.
+
+## Rubric self-score template (submission)
+
+Filled at freeze-and-export time from the sealed pack in `submission/`.
+This skeleton ships placeholders only: the weights below are bracketed
+fields to be replaced verbatim with the official rubric weights at fill
+time. Do not invent weights, and do not carry the placeholder groupings
+into a scored claim.
+
+| Group | Criterion row | Weight | Score | Evidence link | Challenger note |
+|---|---|---|---|---|---|
+| Factory-style | `[criterion-a]` | `[weight-a]` | `[score-a]` | `[ledger-entry]` / `[gate-output-ref]` | `[breaker-note-or-none]` |
+| Factory-style | `[criterion-b]` | `[weight-b]` | `[score-b]` | `[ledger-entry]` / `[snapshot-ref]` | `[breaker-note-or-none]` |
+| Exposure-style | `[criterion-c]` | `[weight-c]` | `[score-c]` | `[export-artifact-ref]` | `[breaker-note-or-none]` |
+| Exposure-style | `[criterion-d]` | `[weight-d]` | `[score-d]` | `[replay-command-ref]` | `[breaker-note-or-none]` |
+| Total |  | `[weight-total]` | `[score-total]` | Sealed ledger head `[head-hash]` |  |
+
+Rules:
+
+- The Steward scores a row only with an evidence link that a reader can
+  replay without asking the author what was meant.
+- The Breaker challenges every row whose evidence link is missing. A
+  challenged row is rescored from replayed evidence or left unscored and
+  reported as such, never inferred.
+- Weights must sum as the official rubric states. If the official rubric
+  is not available at fill time, the table stays unfilled and the pack
+  says so.
+- The completed table is quoted in the written submission (see
+  `submission/pdf-outline.md`, section 7) and sealed in the ledger.
