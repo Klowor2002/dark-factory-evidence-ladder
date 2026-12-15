@@ -108,11 +108,15 @@ One command runs every deterministic check (`bash steward/gate.sh`):
    terms (domains, stacks, dates, endpoints, credential material,
    task-shaped quantities).
 2. **Unit tests** — `tests/` (stdlib `unittest`): lint fixtures,
-   ledger tamper detection, smoke probes, snapshot tests, and the
-   generic submission-pack scan.
+   ledger tamper detection, smoke probes, snapshot tests, the
+   generic submission-pack scan, and dispatch dry-run cases.
 3. **Ledger round-trip** — append + anchored verify on a scratch ledger.
 4. **Snapshot/rollback drill** — `steward/rollback_drill.py`.
-5. **Smoke probe** — `steward/smoke_no_network.py` against the demo
+5. **Dispatch dry-run** — `steward/dispatch_dryrun.py`: one frozen
+   packet through intake snapshot, scripted seat returns, repair-cap
+   counting, anchored seal, rollback, and generated export checklist
+   in a temp dir. Failure handling: `submission/failure-modes.md`.
+6. **Smoke probe** — `steward/smoke_no_network.py` against the demo
    service on loopback.
 
 Clean-container mode (the submission constraint: start from a clean

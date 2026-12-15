@@ -20,6 +20,9 @@ python3 steward/ledger.py verify --ledger "$TMPLEDGER" --expect-count 1
 echo "== snapshot/rollback drill =="
 python3 steward/rollback_drill.py
 
+echo "== dispatch dry-run =="
+python3 steward/dispatch_dryrun.py
+
 echo "== smoke probe (demo service, loopback) =="
 PORT="${SMOKE_PORT:-18099}"
 python3 examples/demo_service.py --port "$PORT" &
